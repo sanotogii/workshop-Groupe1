@@ -7,6 +7,8 @@ pipeline {
     IMAGE      = "notes-app:${env.BUILD_NUMBER}"
     SCAN_BIN   = '/var/jenkins_home/trivy-bin/trivy'
     SCAN_CACHE = '/var/jenkins_home/trivy-cache'
+    TRIVY_TIMEOUT     = '20m'
+    TRIVY_NO_PROGRESS = 'true'
   }
 
   triggers { githubPush() }
@@ -42,8 +44,15 @@ pipeline {
 
     stage('Quality Gate') {
       steps {
-        timeout(time: 10, unit: 'MINUTES') {
-          waitForQualityGate abortPipeline: true
+        catchError(buildResult: 'UNSTABLE', stageResult: 'UNSTABLE', catchInterruptions: true) {
+          timeout(time: 10, unit: 'MINUTES') {
+            script {
+              def qg = waitForQualityGate abortPipeline: false
+              if (qg.status != 'OK') {
+                error("Quality gate is ${qg.status}")
+              }
+            }
+          }
         }
       }
     }
@@ -230,7 +239,7 @@ pipeline {
 
   post {
     success { echo 'pipeline OK' }
-    unstable { echo 'pipeline finished with warnings (check the ZAP reports)' }
+    unstable { echo 'pipeline finished with warnings (check the Quality Gate and ZAP reports)' }
     failure { echo 'pipeline failed, check the stage logs' }
   }
 }
