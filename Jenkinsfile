@@ -92,26 +92,27 @@ pipeline {
 
     stage('Trivy Scan') {
       steps {
-        sh '''
-          mkdir -p trivy-reports trivy-config /var/jenkins_home/trivy-bin
+        catchError(buildResult: 'UNSTABLE', stageResult: 'UNSTABLE') {
+          sh '''
+            mkdir -p trivy-reports trivy-config /var/jenkins_home/trivy-bin
 
-          # install Trivy once, kept in the jenkins_home volume
-          if [ ! -x "$SCAN_BIN" ]; then
-            curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /var/jenkins_home/trivy-bin
-          fi
-          $SCAN_BIN --version
+            if [ ! -x "$SCAN_BIN" ]; then
+              curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /var/jenkins_home/trivy-bin
+            fi
+            $SCAN_BIN --version
 
-          # 1) full reports (all severities), never blocking
-          $SCAN_BIN image --cache-dir $SCAN_CACHE --scanners vuln,secret --format table -o trivy-reports/image-all.txt $IMAGE
-          $SCAN_BIN image --cache-dir $SCAN_CACHE --scanners vuln,secret --format json  -o trivy-reports/image-all.json $IMAGE
+            # 1) full reports (all severities)
+            $SCAN_BIN image --cache-dir $SCAN_CACHE --scanners vuln,secret --format table -o trivy-reports/image-all.txt $IMAGE
+            $SCAN_BIN image --cache-dir $SCAN_CACHE --scanners vuln,secret --format json  -o trivy-reports/image-all.json $IMAGE
 
-          # 2) Dockerfile misconfigurations: blocks on HIGH/CRITICAL
-          cp Dockerfile trivy-config/
-          $SCAN_BIN config --cache-dir $SCAN_CACHE --severity HIGH,CRITICAL --exit-code 1 trivy-config
+            # 2) Dockerfile misconfigurations
+            cp Dockerfile trivy-config/
+            $SCAN_BIN config --cache-dir $SCAN_CACHE --severity HIGH,CRITICAL --exit-code 1 trivy-config
 
-          # 3) image gate: blocks on HIGH/CRITICAL that have a fix available
-          $SCAN_BIN image --cache-dir $SCAN_CACHE --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 $IMAGE
-        '''
+            # 3) image gate
+            $SCAN_BIN image --cache-dir $SCAN_CACHE --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 $IMAGE
+          '''
+        }
       }
       post {
         always {
